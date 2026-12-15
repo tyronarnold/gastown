@@ -37,14 +37,12 @@ def _seed(conn: sqlite3.Connection) -> None:
     try:
         now = utc_now_iso()
         created = conn.execute(
-            "INSERT OR IGNORE INTO users_profile (id, cash_balance, created_at) "
-            "VALUES (?, ?, ?)",
+            "INSERT OR IGNORE INTO users_profile (id, cash_balance, created_at) VALUES (?, ?, ?)",
             (DEFAULT_USER_ID, DEFAULT_CASH_BALANCE, now),
         ).rowcount
         if created:
             conn.executemany(
-                "INSERT OR IGNORE INTO watchlist (user_id, ticker, added_at) "
-                "VALUES (?, ?, ?)",
+                "INSERT OR IGNORE INTO watchlist (user_id, ticker, added_at) VALUES (?, ?, ?)",
                 [(DEFAULT_USER_ID, ticker, now) for ticker in DEFAULT_WATCHLIST],
             )
     except BaseException:

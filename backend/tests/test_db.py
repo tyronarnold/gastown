@@ -32,9 +32,7 @@ def _dump(path):
     conn = _open(path)
     try:
         return {
-            table: [
-                tuple(r) for r in conn.execute(f"SELECT * FROM {table} ORDER BY 1, 2")
-            ]
+            table: [tuple(r) for r in conn.execute(f"SELECT * FROM {table} ORDER BY 1, 2")]
             for table in TABLES
         }
     finally:
@@ -51,8 +49,7 @@ def test_fresh_init_creates_schema_and_seed(db_path):
     conn = _open(db_path)
     try:
         tables = {
-            r["name"]
-            for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+            r["name"] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
         }
         assert set(TABLES) <= tables
 
@@ -93,9 +90,7 @@ def test_init_does_not_reseed_removed_tickers_or_reset_cash(db_path):
         tickers = {r[0] for r in conn.execute("SELECT ticker FROM watchlist")}
         assert "AAPL" not in tickers
         assert len(tickers) == 11
-        assert (
-            conn.execute("SELECT cash_balance FROM users_profile").fetchone()[0] == 42.0
-        )
+        assert conn.execute("SELECT cash_balance FROM users_profile").fetchone()[0] == 42.0
     finally:
         conn.close()
 
@@ -142,9 +137,7 @@ def test_schema_defaults_and_composite_keys(db_path):
         )
 
         with pytest.raises(sqlite3.IntegrityError), db.transaction() as conn:
-            conn.execute(
-                "INSERT INTO watchlist (ticker, added_at) VALUES ('MSFT', ?)", (now,)
-            )
+            conn.execute("INSERT INTO watchlist (ticker, added_at) VALUES ('MSFT', ?)", (now,))
         with pytest.raises(sqlite3.IntegrityError), db.transaction() as conn:
             conn.execute(
                 "INSERT INTO trades (id, ticker, side, quantity, price, executed_at) "
@@ -185,9 +178,7 @@ async def test_database_usable_from_async_and_threads(db_path):
                     (new_id(), value, utc_now_iso()),
                 )
 
-        await asyncio.gather(
-            *(asyncio.to_thread(insert_snapshot, float(i)) for i in range(20))
-        )
+        await asyncio.gather(*(asyncio.to_thread(insert_snapshot, float(i)) for i in range(20)))
         insert_snapshot(99.0)
         assert db.fetchone("SELECT COUNT(*) FROM portfolio_snapshots")[0] == 21
     finally:
