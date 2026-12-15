@@ -8,7 +8,10 @@
 name: finally-e2e
 
 services:
-  app:
+  # Not "app": .app is an HSTS-preloaded TLD, and Chromium applies that entry to
+  # the bare host "app" too, forcing http://app:8000 to HTTPS
+  # (ERR_SSL_PROTOCOL_ERROR). Avoid other preloaded TLDs too ("dev", "page", ...).
+  finally-app:
     build:
       context: ..
       dockerfile: Dockerfile
@@ -32,15 +35,25 @@ services:
     # Keep in step with @playwright/test in package.json (bundled browsers must match).
     image: mcr.microsoft.com/playwright:v1.66.0-noble
     depends_on:
-      app:
+      finally-app:
         condition: service_healthy
     working_dir: /e2e
     environment:
-      BASE_URL: http://app:8000
+      BASE_URL: http://finally-app:8000
       CI: "true"
+      HOST_UID: ${HOST_UID:-1000}
+      HOST_GID: ${HOST_GID:-1000}
     volumes:
       - ./:/e2e
       # Container-local node_modules, so the host's (if any) is not used or overwritten.
       - /e2e/node_modules
     ipc: host
-    command: ["sh", "-c", "npm ci --no-audit --no-fund && npx playwright test"]
+    # The container runs as root: give the reports back to the host user
+    # (HOST_UID/HOST_GID, default 1000) so they can be deleted without sudo.
+    command:
+      - sh
+      - -c
+      - >-
+        npm ci --no-audit --no-fund && { npx playwright test; rc=$$?;
+        chown -R "$${HOST_UID}:$${HOST_GID}" playwright-report test-results 2>/dev/null;
+        exit $$rc; }
