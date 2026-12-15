@@ -27,3 +27,6 @@ __pycache__/
 .claude/commands/
 .land-worktree/
 /CLAUDE.md
+
+# Static frontend export copied in at build time
+backend/static/
