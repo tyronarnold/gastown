@@ -29,3 +29,17 @@ body {
   color: var(--color-text);
   font-family: var(--font-sans);
 }
+
+/* Price flash (src/lib/flash.ts): the direction class lights the background
+   instantly; removing it lets the base transition fade it out over ~500ms. */
+.price-flash {
+  transition: background-color 500ms ease-out;
+}
+.price-flash-up {
+  background-color: color-mix(in srgb, var(--color-up) 30%, transparent);
+  transition: none;
+}
+.price-flash-down {
+  background-color: color-mix(in srgb, var(--color-down) 30%, transparent);
+  transition: none;
+}
