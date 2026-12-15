@@ -11,7 +11,7 @@ from app.db import DEFAULT_WATCHLIST, Database, init_db, new_id
 from app.llm import LLMResponse, TradeRequest, WatchlistChangeRequest
 from app.main import create_app, load_tracked_tickers
 from app.market import PriceCache
-from app.services import InvalidInputError, get_portfolio, list_watchlist
+from app.services import InvalidInputError, execute_trade, get_portfolio, list_watchlist
 from app.services.chat import (
     CONTEXT_MESSAGES,
     LLM_UNAVAILABLE_MESSAGE,
@@ -149,14 +149,18 @@ async def test_mock_add_and_remove_watchlist(mock_mode, db, cache, source) -> No
     [
         (
             "buy 1000 AAPL",
-            "Mock: buying 1000 AAPL.\n\nNote: could not buy 1000 AAPL: insufficient cash: "
-            "buying 1000 AAPL costs $100,000.00, cash is $10,000.00.",
+            (
+                "Mock: buying 1000 AAPL.\n\nNote: could not buy 1000 AAPL: insufficient cash: "
+                "buying 1000 AAPL costs $100,000.00, cash is $10,000.00."
+            ),
             "Insufficient cash: buying 1000 AAPL costs $100,000.00, cash is $10,000.00",
         ),
         (
             "sell 5 TSLA",
-            "Mock: selling 5 TSLA.\n\nNote: could not sell 5 TSLA: insufficient shares: "
-            "cannot sell 5 TSLA, holding 0.",
+            (
+                "Mock: selling 5 TSLA.\n\nNote: could not sell 5 TSLA: insufficient shares: "
+                "cannot sell 5 TSLA, holding 0."
+            ),
             "Insufficient shares: cannot sell 5 TSLA, holding 0",
         ),
         (
@@ -188,13 +192,17 @@ async def test_mock_failed_trade_note(mock_mode, db, cache, source, message, con
     [
         (
             "remove PYPL",
-            "Mock: removing PYPL from your watchlist.\n\n"
-            "Note: could not remove PYPL from your watchlist: PYPL is not on the watchlist.",
+            (
+                "Mock: removing PYPL from your watchlist.\n\n"
+                "Note: could not remove PYPL from your watchlist: PYPL is not on the watchlist."
+            ),
         ),
         (
             "add TOOLONGX",
-            "Mock: adding TOOLONGX to your watchlist.\n\n"
-            "Note: could not add TOOLONGX to your watchlist: invalid ticker format.",
+            (
+                "Mock: adding TOOLONGX to your watchlist.\n\n"
+                "Note: could not add TOOLONGX to your watchlist: invalid ticker format."
+            ),
         ),
     ],
 )
@@ -243,8 +251,10 @@ async def test_actions_run_trades_then_watchlist_sequentially(db, cache, source)
     # One failure did not roll back the others.
     assert get_portfolio(db, cache)["positions"][0]["quantity"] == 6.0
     assert failure_notes(actions) == [
-        "Note: could not buy 1000 AAPL: insufficient cash: buying 1000 AAPL costs "
-        "$100,000.00, cash is $9,000.00.",
+        (
+            "Note: could not buy 1000 AAPL: insufficient cash: buying 1000 AAPL costs "
+            "$100,000.00, cash is $9,000.00."
+        ),
         "Note: could not remove ZZZZ from your watchlist: ZZZZ is not on the watchlist.",
     ]
 
@@ -306,7 +316,12 @@ async def test_live_prompt_has_context_and_last_20_messages(live_mode, db, cache
         for i in range(25):
             conn.execute(
                 "INSERT INTO chat_messages (id, role, content, created_at) VALUES (?, ?, ?, ?)",
-                (new_id(), "user" if i % 2 == 0 else "assistant", f"m{i}", f"2026-01-01T00:00:{i:02d}"),
+                (
+                    new_id(),
+                    "user" if i % 2 == 0 else "assistant",
+                    f"m{i}",
+                    f"2026-01-01T00:00:{i:02d}",
+                ),
             )
     await send_chat_message(db, cache, source, "what now?")
     messages = live_mode.calls[0]["messages"]
@@ -357,8 +372,6 @@ async def test_missing_api_key_is_friendly(monkeypatch, db, cache, source, caplo
 
 async def test_portfolio_context(db, cache, source) -> None:
     cache.update("AAPL", 200.0)
-    from app.services import execute_trade
-
     await execute_trade(db, cache, source, "AAPL", "buy", 10)
     context = build_portfolio_context(db, cache)
     assert context["cash_balance"] == 8000.0
@@ -377,8 +390,12 @@ def test_history_ascending_and_limited(db) -> None:
             conn.execute(
                 "INSERT INTO chat_messages (id, role, content, actions, created_at) "
                 "VALUES (?, 'assistant', ?, ?, ?)",
-                (new_id(), f"m{i}", json.dumps({"trades": [], "watchlist_changes": []}) if i == 4
-                 else None, f"2026-01-01T00:00:0{i}"),
+                (
+                    new_id(),
+                    f"m{i}",
+                    json.dumps({"trades": [], "watchlist_changes": []}) if i == 4 else None,
+                    f"2026-01-01T00:00:0{i}",
+                ),
             )
     messages = get_chat_history(db, limit=3)
     assert [m["content"] for m in messages] == ["m2", "m3", "m4"]

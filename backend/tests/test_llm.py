@@ -241,7 +241,9 @@ def fake_llm(monkeypatch, api_key):
     class Fake:
         reply = completion('{"message": "ok"}')
         error: Exception | None = None
-        calls: list[dict] = []
+
+        def __init__(self) -> None:
+            self.calls: list[dict] = []
 
         async def __call__(self, **kwargs):
             self.calls.append(kwargs)
@@ -250,7 +252,6 @@ def fake_llm(monkeypatch, api_key):
             return self.reply
 
     fake = Fake()
-    fake.calls = []
     monkeypatch.setattr(litellm, "acompletion", fake)
     return fake
 
@@ -262,7 +263,8 @@ async def test_request_completion_call_parameters(fake_llm) -> None:
     [call] = fake_llm.calls
     assert call["model"] == MODEL == "openrouter/anthropic/claude-haiku-5.5"
     assert call["response_format"] is LLMResponse
-    assert call["extra_body"] == {"provider": {"order": ["cerebras"], "allow_fallbacks": True}}
+    assert call["extra_body"] == {"provider": {"order": ["cerebras"]}}
+    assert call["reasoning_effort"] == "low"
     assert call["timeout"] == 30
     assert call["api_key"] == "test-key"
     assert call["messages"][-2:] == [

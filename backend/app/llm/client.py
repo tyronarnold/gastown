@@ -25,8 +25,10 @@ MODEL = "openrouter/anthropic/claude-haiku-5.5"
 TIMEOUT_SECONDS = 30.0
 # litellm enforces TIMEOUT_SECONDS itself; asyncio.wait_for at this bound is the backstop.
 BACKSTOP_SECONDS = TIMEOUT_SECONDS + 1
-# OpenRouter provider routing: run the model on Cerebras (fast inference).
-PROVIDER_PREFERENCES = {"order": ["cerebras"], "allow_fallbacks": True}
+# OpenRouter provider routing: run the model on Cerebras (fast inference), as in
+# the project's ``cerebras`` skill.
+EXTRA_BODY = {"provider": {"order": ["cerebras"]}}
+REASONING_EFFORT = "low"
 
 
 class LLMError(Exception):
@@ -80,7 +82,8 @@ async def request_completion(
                 model=MODEL,
                 messages=messages,
                 response_format=LLMResponse,
-                extra_body={"provider": PROVIDER_PREFERENCES},
+                reasoning_effort=REASONING_EFFORT,
+                extra_body=EXTRA_BODY,
                 api_key=key,
                 timeout=TIMEOUT_SECONDS,
             ),

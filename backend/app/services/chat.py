@@ -191,9 +191,7 @@ async def execute_actions(
     if not reply.trades and not reply.watchlist_changes:
         return None
     trades = [await _run_trade(db, cache, source, t, user_id) for t in reply.trades]
-    changes = [
-        await _run_watchlist_change(db, source, c, user_id) for c in reply.watchlist_changes
-    ]
+    changes = [await _run_watchlist_change(db, source, c, user_id) for c in reply.watchlist_changes]
     return {"trades": trades, "watchlist_changes": changes}
 
 
@@ -262,9 +260,7 @@ def _assistant_message(content: str, actions: dict | None) -> dict:
     }
 
 
-async def _get_reply(
-    db: Database, cache: PriceCache, message: str, user_id: str
-) -> LLMResponse:
+async def _get_reply(db: Database, cache: PriceCache, message: str, user_id: str) -> LLMResponse:
     if is_mock_mode():
         return mock_response(message)
     context = build_portfolio_context(db, cache, user_id)
@@ -297,9 +293,7 @@ async def send_chat_message(
         return _assistant_message(LLM_UNAVAILABLE_MESSAGE, None)
 
     actions = await execute_actions(db, cache, source, reply, user_id)
-    assistant = _assistant_message(
-        compose_content(reply.message, failure_notes(actions)), actions
-    )
+    assistant = _assistant_message(compose_content(reply.message, failure_notes(actions)), actions)
 
     with db.transaction() as conn:
         conn.execute(
