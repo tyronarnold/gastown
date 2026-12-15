@@ -40,7 +40,8 @@ def test_lifespan_initializes_db_and_shared_services() -> None:
         assert str(app.state.db.path) == os.environ["DB_PATH"]
         assert isinstance(app.state.price_cache, PriceCache)
         assert isinstance(app.state.market_source, SimulatorDataSource)
-        assert app.state.snapshot_task is None  # placeholder until the portfolio task
+        task = app.state.snapshot_task
+        assert task is not None and not task.done()
         assert app.state.market_source.get_tickers() == sorted(DEFAULT_WATCHLIST)
         # The simulator prices every tracked ticker right away.
         assert set(app.state.price_cache.get_all()) == set(DEFAULT_WATCHLIST)
@@ -60,13 +61,23 @@ def test_tracked_set_is_watchlist_union_open_positions() -> None:
         assert app.state.market_source.get_tickers() == expected
 
 
-def test_shutdown_stops_source_and_closes_db() -> None:
+def test_startup_records_initial_snapshot() -> None:
+    app = create_app(static_dir=None)
+    with TestClient(app) as client:
+        snapshots = client.get("/api/portfolio/history").json()["snapshots"]
+    assert len(snapshots) == 1
+    assert snapshots[0]["total_value"] == 10000.0
+
+
+def test_shutdown_stops_source_and_snapshots_and_closes_db() -> None:
     app = create_app(static_dir=None)
     with TestClient(app):
         source = app.state.market_source
         db = app.state.db
+        snapshot_task = app.state.snapshot_task
         assert source._task is not None and not source._task.done()
     assert source._task is None
+    assert snapshot_task.cancelled()
     with pytest.raises(sqlite3.ProgrammingError, match="closed"):
         db.fetchone("SELECT 1")
 

@@ -89,6 +89,16 @@ class Database:
             else:
                 self._conn.execute("COMMIT")
 
+    @contextmanager
+    def read(self) -> Iterator[sqlite3.Connection]:
+        """Hold the lock for several reads that must see one consistent state.
+
+        No transaction is opened; inside a ``transaction()`` block on the same
+        thread this simply yields the same connection.
+        """
+        with self._lock:
+            yield self._conn
+
     def fetchone(self, sql: str, params: tuple | dict = ()) -> sqlite3.Row | None:
         with self._lock:
             return self._conn.execute(sql, params).fetchone()
