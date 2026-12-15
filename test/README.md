@@ -15,6 +15,12 @@ docker compose -f test/docker-compose.test.yml down -v
 
 (or `npm run docker` / `npm run docker:down` from `test/`).
 
+The app service is called `finally-app`, not `app`: `.app` is an HSTS-preloaded
+TLD, and Chromium forces the bare host `app` to HTTPS, so `http://app:8000` fails
+with `ERR_SSL_PROTOCOL_ERROR`. The Playwright container runs as root, so it
+gives `playwright-report/` and `test-results/` back to `HOST_UID`/`HOST_GID`
+(default 1000) when it finishes. If your IDs differ, export them before `up`.
+
 This builds the app image from the root `Dockerfile`, starts it with a
 throwaway database (`tmpfs` on `/app/db`), waits for `/api/health`, then runs
 the suite in the official Playwright image. The command exits with the test
