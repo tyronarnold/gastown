@@ -1,0 +1,22 @@
+# Environment
+.env
+
+# SQLite runtime database
+db/*.db
+db/*.db-journal
+db/*.db-wal
+db/*.db-shm
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# OS / editor
+.DS_Store

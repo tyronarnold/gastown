@@ -1,0 +1,31 @@
+@import "tailwindcss";
+
+/* FinAlly dark terminal theme (planning/PLAN.md §2 Visual Design). */
+@theme {
+  --color-bg: #0d1117;
+  --color-surface: #161b22;
+  --color-surface-2: #1c2230;
+  --color-border: #30363d;
+  --color-text: #e6edf3;
+  --color-muted: #8b949e;
+
+  --color-accent: #ecad0a; /* accent yellow */
+  --color-primary: #209dd7; /* blue primary */
+  --color-secondary: #753991; /* purple secondary (submit buttons) */
+
+  --color-up: #3fb950;
+  --color-down: #f85149;
+
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+body {
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+}
