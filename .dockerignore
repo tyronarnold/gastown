@@ -1,0 +1,42 @@
+# Only frontend/ and backend/ are copied into the image; keep the build
+# context small and free of secrets, local builds, and runtime data.
+
+# VCS and agent workspace files
+.git
+.gitignore
+.beads
+.runtime
+.claude
+.land-worktree
+CLAUDE.md
+
+# Secrets - the container gets its environment from `docker run --env-file`
+.env
+.env.*
+
+# Runtime data and non-image directories
+db/
+test/
+scripts/
+planning/
+deploy/
+
+# Node / Next.js build output and dependencies (rebuilt inside the image)
+**/node_modules
+frontend/.next
+frontend/out
+frontend/coverage
+frontend/*.tsbuildinfo
+
+# Python environments and caches
+**/.venv
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/.ruff_cache
+
+# OS / editor
+**/.DS_Store
+
+# Backend unit tests are not needed at runtime
+backend/tests
