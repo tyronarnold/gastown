@@ -222,6 +222,15 @@ def test_system_prompt_guidance() -> None:
     assert "JSON" in SYSTEM_PROMPT
 
 
+def test_system_prompt_treats_earlier_quotes_as_point_in_time() -> None:
+    # Live prices move between turns; the model must not "correct" its own earlier quotes.
+    assert "correct at that point in time" in SYSTEM_PROMPT
+    assert 'Never "correct" or apologize for an earlier quote' in SYSTEM_PROMPT
+    # The prompt names the context message the model should take current prices from.
+    context_message = build_messages("hi", {}, [])[1]["content"]
+    assert context_message.startswith("Current portfolio and watchlist")
+
+
 # --- the LiteLLM call -------------------------------------------------------------
 
 
