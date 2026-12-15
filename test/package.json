@@ -1,0 +1,17 @@
+{
+  "name": "finally-e2e",
+  "version": "0.1.0",
+  "private": true,
+  "description": "FinAlly end-to-end tests (Playwright). See README.md.",
+  "scripts": {
+    "test": "playwright test",
+    "typecheck": "tsc --noEmit",
+    "docker": "docker compose -f docker-compose.test.yml up --build --abort-on-container-exit --exit-code-from playwright",
+    "docker:down": "docker compose -f docker-compose.test.yml down -v"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0",
+    "@types/node": "^22.20.8",
+    "typescript": "^5"
+  }
+}

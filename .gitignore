@@ -30,3 +30,7 @@ __pycache__/
 
 # Static frontend export copied in at build time
 backend/static/
+
+# Playwright E2E output
+test/test-results/
+test/playwright-report/
