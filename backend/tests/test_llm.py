@@ -2,6 +2,8 @@
 
 import asyncio
 import json
+import re
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import litellm
@@ -200,20 +202,72 @@ def test_parse_malformed_raises_llm_error(content) -> None:
 # --- prompt -----------------------------------------------------------------------
 
 
+NOW = datetime(2026, 12, 15, 8, 53, 10, 456789, tzinfo=UTC)
+
+
 def test_build_messages_order() -> None:
     history = [
-        {"role": "user", "content": "hi", "id": "1", "actions": None},
-        {"role": "assistant", "content": "hello", "id": "2", "actions": None},
+        {
+            "role": "user",
+            "content": "hi",
+            "id": "1",
+            "actions": None,
+            "created_at": "2026-12-15T08:51:04.123456+00:00",
+        },
+        {
+            "role": "assistant",
+            "content": "hello",
+            "id": "2",
+            "actions": None,
+            "created_at": "2026-12-15T08:51:06.987654+00:00",
+        },
     ]
-    messages = build_messages("buy 1 AAPL", {"cash_balance": 10000.0}, history)
+    messages = build_messages("buy 1 AAPL", {"cash_balance": 10000.0}, history, now=NOW)
+    # SYSTEM_PROMPT first, then the timestamped history...
     assert messages[0] == {"role": "system", "content": SYSTEM_PROMPT}
-    assert messages[1]["role"] == "system"
-    assert '"cash_balance": 10000.0' in messages[1]["content"]
-    assert messages[2:] == [
-        {"role": "user", "content": "hi"},
-        {"role": "assistant", "content": "hello"},
-        {"role": "user", "content": "buy 1 AAPL"},
+    assert messages[1:3] == [
+        {"role": "user", "content": "[08:51:04Z] hi"},
+        {"role": "assistant", "content": "[08:51:06Z] hello"},
     ]
+    # ...then the live context, labelled with the current time, right before the new message.
+    context = messages[3]
+    assert context["role"] == "user"
+    assert context["content"].startswith("Live portfolio and watchlist as of 08:53:10Z")
+    assert '"cash_balance": 10000.0' in context["content"]
+    assert messages[4] == {"role": "user", "content": "buy 1 AAPL"}
+    assert len(messages) == 5
+
+
+def test_history_items_carry_utc_time_prefixes() -> None:
+    history = [
+        {"role": "user", "content": "a", "created_at": "2026-12-15T08:51:04+00:00"},
+        # Another offset is converted to UTC; a naive timestamp is read as UTC.
+        {"role": "assistant", "content": "b", "created_at": "2026-12-15T10:52:05+02:00"},
+        {"role": "user", "content": "c", "created_at": "2026-12-15T08:52:06"},
+        {"role": "assistant", "content": "d", "created_at": "2026-12-15T08:52:07Z"},
+    ]
+    contents = [m["content"] for m in build_messages("q", {}, history, now=NOW)[1:-2]]
+    assert contents == ["[08:51:04Z] a", "[08:52:05Z] b", "[08:52:06Z] c", "[08:52:07Z] d"]
+
+
+@pytest.mark.parametrize("created_at", [None, "", "not a time"])
+def test_history_without_usable_time_is_sent_unprefixed(created_at) -> None:
+    history = [{"role": "user", "content": "earlier", "created_at": created_at}]
+    assert build_messages("q", {}, history, now=NOW)[1] == {"role": "user", "content": "earlier"}
+    no_key = [{"role": "user", "content": "earlier"}]
+    assert build_messages("q", {}, no_key, now=NOW)[1] == {"role": "user", "content": "earlier"}
+
+
+def test_live_context_comes_last_even_without_history() -> None:
+    messages = build_messages("hi", {"cash_balance": 1.0}, [], now=NOW)
+    assert [m["role"] for m in messages] == ["system", "user", "user"]
+    assert messages[1]["content"].startswith("Live portfolio and watchlist as of 08:53:10Z")
+    assert messages[2] == {"role": "user", "content": "hi"}
+
+
+def test_live_context_defaults_to_the_current_time() -> None:
+    context = build_messages("hi", {}, [])[-2]["content"]
+    assert re.match(r"Live portfolio and watchlist as of \d\d:\d\d:\d\dZ ", context)
 
 
 def test_system_prompt_guidance() -> None:
@@ -226,9 +280,11 @@ def test_system_prompt_treats_earlier_quotes_as_point_in_time() -> None:
     # Live prices move between turns; the model must not "correct" its own earlier quotes.
     assert "correct at that point in time" in SYSTEM_PROMPT
     assert 'Never "correct" or apologize for an earlier quote' in SYSTEM_PROMPT
-    # The prompt names the context message the model should take current prices from.
-    context_message = build_messages("hi", {}, [])[1]["content"]
-    assert context_message.startswith("Current portfolio and watchlist")
+    # The prompt names the timestamp prefix on earlier turns and the live context's label.
+    assert "[08:51:04Z]" in SYSTEM_PROMPT
+    assert '"Live portfolio and watchlist as of <time>"' in SYSTEM_PROMPT
+    context_message = build_messages("hi", {}, [], now=NOW)[-2]["content"]
+    assert context_message.startswith("Live portfolio and watchlist as of ")
 
 
 # --- the LiteLLM call -------------------------------------------------------------
@@ -276,10 +332,10 @@ async def test_request_completion_call_parameters(fake_llm) -> None:
     assert call["reasoning_effort"] == "low"
     assert call["timeout"] == 30
     assert call["api_key"] == "test-key"
-    assert call["messages"][-2:] == [
-        {"role": "user", "content": "earlier"},
-        {"role": "user", "content": "how am I doing?"},
-    ]
+    messages = call["messages"]
+    assert messages[1] == {"role": "user", "content": "earlier"}
+    assert messages[-2]["content"].startswith("Live portfolio and watchlist as of ")
+    assert messages[-1] == {"role": "user", "content": "how am I doing?"}
 
 
 async def test_request_completion_without_key(monkeypatch, fake_llm) -> None:

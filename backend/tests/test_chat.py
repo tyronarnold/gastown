@@ -326,11 +326,15 @@ async def test_live_prompt_has_context_and_last_20_messages(live_mode, db, cache
     await send_chat_message(db, cache, source, "what now?")
     messages = live_mode.calls[0]["messages"]
     assert messages[0]["role"] == "system"
-    assert '"cash_balance": 10000.0' in messages[1]["content"]
-    assert '"watchlist"' in messages[1]["content"]
-    history = messages[2:-1]
+    # The live context sits after the history, right before the new message.
+    context = messages[-2]["content"]
+    assert context.startswith("Live portfolio and watchlist as of ")
+    assert '"cash_balance": 10000.0' in context
+    assert '"watchlist"' in context
+    history = messages[1:-2]
     assert len(history) == CONTEXT_MESSAGES
-    assert [m["content"] for m in history] == [f"m{i}" for i in range(5, 25)]
+    # Each history message carries its stored time (naive timestamps are read as UTC).
+    assert [m["content"] for m in history] == [f"[00:00:{i:02d}Z] m{i}" for i in range(5, 25)]
     assert messages[-1] == {"role": "user", "content": "what now?"}
 
 
