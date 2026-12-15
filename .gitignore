@@ -20,3 +20,10 @@ __pycache__/
 
 # OS / editor
 .DS_Store
+
+# Gas Town agent workspace files (generated per worktree, not project code)
+.runtime/
+.beads/
+.claude/commands/
+.land-worktree/
+/CLAUDE.md
