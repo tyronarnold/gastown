@@ -9,6 +9,7 @@ import { formatPercent, formatPrice, trendClass } from "@/lib/format";
 import { computeLivePortfolio } from "@/lib/portfolio";
 import type { PriceStoreOptions } from "@/lib/priceStore";
 import type { TradeSide } from "@/lib/types";
+import { ChatPanel } from "./ChatPanel";
 import { Header } from "./Header";
 import { Heatmap } from "./Heatmap";
 import { Panel } from "./Panel";
@@ -27,8 +28,8 @@ interface WorkstationProps {
   /** SSE store options (tests inject a fake `EventSource`). Read once. */
   priceStreamOptions?: PriceStoreOptions;
   /**
-   * Docked right-side panel (the AI chat). It can reach the API and the
-   * re-fetch hooks through `useWorkstation()`.
+   * Docked right-side panel. Default: the AI chat (`<ChatPanel />`). It can
+   * reach the API and the re-fetch hooks through `useWorkstation()`.
    */
   chatPanel?: ReactNode;
 }
@@ -202,17 +203,9 @@ export function Workstation({ api = defaultApi, priceStreamOptions, chatPanel }:
             <TradeBar defaultTicker={activeTicker} onTrade={trade} />
           </main>
 
-          <aside
-            data-testid="chat-panel-slot"
-            className="flex min-h-[360px] shrink-0 flex-col lg:min-h-0 lg:w-[360px]"
-          >
-            {chatPanel ?? (
-              <Panel title="AI Assistant" className="flex-1">
-                <div className="flex h-full items-center justify-center p-4 text-center font-mono text-xs text-muted">
-                  Chat panel coming online.
-                </div>
-              </Panel>
-            )}
+          {/* The panel sets its own width so collapsing it frees the space. */}
+          <aside data-testid="chat-panel-slot" className="flex shrink-0 flex-col lg:min-h-0">
+            {chatPanel ?? <ChatPanel />}
           </aside>
         </div>
       </div>

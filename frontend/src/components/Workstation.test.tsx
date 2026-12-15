@@ -91,7 +91,8 @@ describe("Workstation smoke render", () => {
     expect(screen.getByTestId("position-row-AAPL")).toBeInTheDocument();
     expect(screen.getByTestId("heatmap-tile-AAPL")).toBeInTheDocument();
     expect(screen.getByTestId("pnl-chart-canvas")).toHaveAttribute("data-points", "1");
-    expect(screen.getByTestId("chat-panel-slot")).toBeInTheDocument();
+    expect(within(screen.getByTestId("chat-panel-slot")).getByTestId("chat-panel")).toBeInTheDocument();
+    expect(await screen.findByTestId("chat-empty")).toBeInTheDocument();
     expect(screen.getByTestId("trade-ticker")).toHaveValue("AAPL");
     expect(screen.getByTestId("connection-status")).toHaveAttribute("data-status", "reconnecting");
 
