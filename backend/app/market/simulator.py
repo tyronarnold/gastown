@@ -5,20 +5,30 @@ seeded RNG). ``SimulatorDataSource`` wraps it in an asyncio background task
 that writes a new price for every tracked ticker into the ``PriceCache`` about
 every 500 ms.
 
-Each tick, every price follows
+Each ticker's price is ``S = exp(x + j)``. The diffusive log price ``x`` follows
+GBM with a gentle pull back toward the log of the ticker's seed price (an
+Ornstein-Uhlenbeck term), so a session left running for hours stays plausible:
 
-    S(t + dt) = S(t) * exp((mu - sigma**2 / 2) * dt + sigma * sqrt(dt) * Z)
+    x(t + dt) = x(t) + (mu - sigma**2 / 2) * dt
+                     + kappa * (log(seed) - x(t)) * dt + sigma * sqrt(dt) * Z
 
-where ``Z`` is a standard normal shock built from a one-factor-per-level model
-so that tickers move together:
+With ``kappa = 0`` this is exactly GBM. ``Z`` is a standard normal shock built
+from a one-factor-per-level model so that tickers move together:
 
     Z = MARKET_LOADING * Z_market + SECTOR_LOADING * Z_sector + IDIO_LOADING * eps
 
 (tickers without a sector use the market factor and their own noise only).
-Occasionally a ticker also jumps 2-5 % up or down: an "event" for drama.
+
+Occasionally a ticker also jumps 2-5 % up or down: an "event" for drama. Events
+land in the separate log component ``j``, which decays back toward zero over a
+few minutes, so jumps are visible but transient instead of compounding forever.
+
+Rates are annualized like ``mu`` and ``sigma``; the defaults are derived from
+wall-clock half-lives through ``TIME_ACCELERATION``.
 """
 
 import asyncio
+import hashlib
 import logging
 import math
 import random
@@ -38,6 +48,19 @@ TIME_ACCELERATION = 50.0
 DEFAULT_TICK_SECONDS = 0.5
 DEFAULT_DT = DEFAULT_TICK_SECONDS * TIME_ACCELERATION / TRADING_SECONDS_PER_YEAR
 
+
+def wall_half_life_to_rate(seconds: float) -> float:
+    """Annualized decay rate whose half-life is ``seconds`` of wall-clock time."""
+    simulated_years = seconds * TIME_ACCELERATION / TRADING_SECONDS_PER_YEAR
+    return math.log(2) / simulated_years
+
+
+# Pull of the diffusive log price back toward the seed. A ~45 minute half-life
+# keeps the long-run spread to a few percent (sigma / sqrt(2 * kappa): ~3 % for
+# AAPL, ~8 % for TSLA) while tick-to-tick motion is unchanged.
+MEAN_REVERSION_HALF_LIFE_SECONDS = 45 * 60
+MEAN_REVERSION_RATE = wall_half_life_to_rate(MEAN_REVERSION_HALF_LIFE_SECONDS)
+
 # Factor loadings. Squares sum to 1, so each shock Z is standard normal and the
 # correlation is 0.5 within a sector and 0.25 across sectors.
 MARKET_LOADING = 0.5
@@ -49,10 +72,25 @@ NO_SECTOR_IDIO_LOADING = math.sqrt(1 - MARKET_LOADING**2)
 EVENT_PROBABILITY = 0.001
 EVENT_MIN_MOVE = 0.02
 EVENT_MAX_MOVE = 0.05
+# An event's jump fades with this wall-clock half-life (~90 % gone in 10 min).
+EVENT_HALF_LIFE_SECONDS = 3 * 60
+EVENT_DECAY_RATE = wall_half_life_to_rate(EVENT_HALF_LIFE_SECONDS)
 
 UNKNOWN_SEED_RANGE = (50.0, 300.0)
 UNKNOWN_DRIFT = 0.05
 UNKNOWN_VOLATILITY = 0.30
+
+
+def unknown_seed_price(ticker: str) -> float:
+    """Stable seed price in ``UNKNOWN_SEED_RANGE`` derived from the symbol.
+
+    Uses SHA-256 rather than ``hash()`` (salted per process) so a ticker keeps
+    the same seed across restarts.
+    """
+    digest = hashlib.sha256(normalize_ticker(ticker).encode()).digest()
+    fraction = int.from_bytes(digest[:8], "big") / 2**64
+    low, high = UNKNOWN_SEED_RANGE
+    return round(low + fraction * (high - low), 2)
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,7 +121,11 @@ DEFAULT_PROFILES: dict[str, TickerProfile] = {
 
 
 class GBMSimulator:
-    """Synchronous correlated-GBM price engine. Holds full-precision prices."""
+    """Synchronous correlated-GBM price engine. Holds full-precision prices.
+
+    ``reversion_rate`` and ``event_decay_rate`` are annualized (same units as
+    ``dt``); pass 0 to disable mean reversion or event decay.
+    """
 
     def __init__(
         self,
@@ -91,13 +133,19 @@ class GBMSimulator:
         dt: float = DEFAULT_DT,
         event_probability: float = EVENT_PROBABILITY,
         profiles: dict[str, TickerProfile] | None = None,
+        reversion_rate: float = MEAN_REVERSION_RATE,
+        event_decay_rate: float = EVENT_DECAY_RATE,
     ) -> None:
         self._rng = rng or random.Random()
         self.dt = dt
         self.event_probability = event_probability
+        self.reversion_rate = reversion_rate
+        self.event_decay_rate = event_decay_rate
         self._known_profiles = DEFAULT_PROFILES if profiles is None else profiles
         self._profiles: dict[str, TickerProfile] = {}
         self._prices: dict[str, float] = {}
+        self._log_base: dict[str, float] = {}  # diffusive log price x
+        self._jump: dict[str, float] = {}  # decaying event component j (log)
 
     @property
     def tickers(self) -> list[str]:
@@ -117,27 +165,33 @@ class GBMSimulator:
             profile = self._known_profiles.get(ticker)
             if profile is None:
                 profile = TickerProfile(
-                    seed_price=round(self._rng.uniform(*UNKNOWN_SEED_RANGE), 2),
+                    seed_price=unknown_seed_price(ticker),
                     drift=UNKNOWN_DRIFT,
                     volatility=UNKNOWN_VOLATILITY,
                 )
             self._profiles[ticker] = profile
             self._prices[ticker] = profile.seed_price
+            self._log_base[ticker] = math.log(profile.seed_price)
+            self._jump[ticker] = 0.0
         return self._prices[ticker]
 
     def remove(self, ticker: str) -> None:
         ticker = normalize_ticker(ticker)
         self._prices.pop(ticker, None)
         self._profiles.pop(ticker, None)
+        self._log_base.pop(ticker, None)
+        self._jump.pop(ticker, None)
 
     def step(self) -> dict[str, float]:
         """Advance every tracked ticker by one tick and return the new prices."""
         gauss = self._rng.gauss
         market_shock = gauss(0.0, 1.0)
         sector_shocks: dict[str, float] = {}
-        sqrt_dt = math.sqrt(self.dt)
+        dt = self.dt
+        sqrt_dt = math.sqrt(dt)
+        jump_retention = math.exp(-self.event_decay_rate * dt)
 
-        for ticker, price in self._prices.items():
+        for ticker in self._prices:
             profile = self._profiles[ticker]
             if profile.sector is None:
                 z = MARKET_LOADING * market_shock + NO_SECTOR_IDIO_LOADING * gauss(0.0, 1.0)
@@ -150,14 +204,21 @@ class GBMSimulator:
                     + IDIO_LOADING * gauss(0.0, 1.0)
                 )
             sigma = profile.volatility
-            log_return = (profile.drift - sigma * sigma / 2) * self.dt + sigma * sqrt_dt * z
-            new_price = price * math.exp(log_return)
+            x = self._log_base[ticker]
+            x += (
+                (profile.drift - sigma * sigma / 2) * dt
+                + self.reversion_rate * (math.log(profile.seed_price) - x) * dt
+                + sigma * sqrt_dt * z
+            )
+            self._log_base[ticker] = x
 
+            jump = self._jump[ticker] * jump_retention
             if self._rng.random() < self.event_probability:
                 move = self._rng.uniform(EVENT_MIN_MOVE, EVENT_MAX_MOVE)
-                new_price *= 1 + move if self._rng.random() < 0.5 else 1 - move
+                jump += math.log(1 + move if self._rng.random() < 0.5 else 1 - move)
+            self._jump[ticker] = jump
 
-            self._prices[ticker] = new_price
+            self._prices[ticker] = math.exp(x + jump)
         return dict(self._prices)
 
 

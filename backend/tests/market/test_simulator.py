@@ -8,6 +8,7 @@ import pytest
 from app.market import DEFAULT_TICKERS, GBMSimulator, PriceCache, SimulatorDataSource
 from app.market.simulator import (
     DEFAULT_PROFILES,
+    DEFAULT_TICK_SECONDS,
     EVENT_MAX_MOVE,
     EVENT_MIN_MOVE,
     IDIO_LOADING,
@@ -15,6 +16,8 @@ from app.market.simulator import (
     SECTOR_LOADING,
     TickerProfile,
 )
+
+TICKS_PER_WALL_MINUTE = int(60 / DEFAULT_TICK_SECONDS)
 
 
 def test_default_tickers_all_have_profiles() -> None:
@@ -40,6 +43,16 @@ def test_unknown_ticker_gets_seed_between_50_and_300() -> None:
         assert 50.0 <= price <= 300.0
         profile = sim.profile("ZZZZ")
         assert profile is not None and profile.sector is None
+
+
+def test_unknown_ticker_seed_is_stable_across_simulators() -> None:
+    for ticker in ("GLM", "PYPL", "ZZZZ", "BRK.B"):
+        first = GBMSimulator(rng=random.Random(1)).add(ticker)
+        second = GBMSimulator(rng=random.Random(2)).add(ticker.lower())
+        assert first == second
+        assert 50.0 <= first <= 300.0
+    seeds = {GBMSimulator().add(t) for t in ("GLM", "PYPL", "ZZZZ", "UBER", "SHOP")}
+    assert len(seeds) == 5  # derived from the symbol, not one constant
 
 
 def test_add_is_idempotent() -> None:
@@ -84,7 +97,13 @@ def test_gbm_log_returns_have_expected_mean_and_volatility() -> None:
     """With one ticker and no events, log returns are N((mu - s^2/2) dt, s^2 dt)."""
     dt = 0.01
     profile = TickerProfile(seed_price=100.0, drift=0.1, volatility=0.3)
-    sim = GBMSimulator(rng=random.Random(7), dt=dt, event_probability=0.0, profiles={"X": profile})
+    sim = GBMSimulator(
+        rng=random.Random(7),
+        dt=dt,
+        event_probability=0.0,
+        profiles={"X": profile},
+        reversion_rate=0.0,
+    )
     sim.add("X")
     returns = []
     prev = 100.0
@@ -130,6 +149,48 @@ def test_events_jump_two_to_five_percent() -> None:
         move = abs(price / prev - 1)
         assert EVENT_MIN_MOVE - 1e-12 <= move <= EVENT_MAX_MOVE + 1e-12
         prev = price
+
+
+def test_prices_stay_anchored_over_eight_wall_hours() -> None:
+    """Hours of uptime must not drift prices to absurd levels (gt-4cs)."""
+    sim = GBMSimulator(rng=random.Random(2026))
+    for ticker in DEFAULT_TICKERS:
+        sim.add(ticker)
+    for _ in range(8 * 60 * TICKS_PER_WALL_MINUTE):  # 57,600 ticks of 500 ms
+        prices = sim.step()
+
+    deviations = {t: abs(prices[t] / DEFAULT_PROFILES[t].seed_price - 1) for t in DEFAULT_TICKERS}
+    assert all(d <= 0.20 for d in deviations.values()), deviations
+    assert statistics.median(deviations.values()) < 0.08, deviations
+
+
+def test_event_jump_decays_within_ten_wall_minutes() -> None:
+    profile = TickerProfile(seed_price=100.0, drift=0.0, volatility=0.0)
+    sim = GBMSimulator(rng=random.Random(9), event_probability=1.0, profiles={"X": profile})
+    sim.add("X")
+    jumped = sim.step()["X"]
+    jump = jumped / 100.0 - 1
+    assert EVENT_MIN_MOVE - 1e-9 <= abs(jump) <= EVENT_MAX_MOVE + 1e-9
+
+    sim.event_probability = 0.0
+    for _ in range(10 * TICKS_PER_WALL_MINUTE):
+        price = sim.step()["X"]
+    remaining = price / 100.0 - 1
+    assert remaining * jump > 0  # still on the same side, just smaller
+    assert abs(remaining) < 0.5 * abs(jump)
+
+
+def test_tick_moves_stay_visible() -> None:
+    """Mean reversion must not flatten tick-to-tick motion (cents on AAPL)."""
+    sim = GBMSimulator(rng=random.Random(4), event_probability=0.0)
+    sim.add("AAPL")
+    prev = sim.prices["AAPL"]
+    moves = []
+    for _ in range(2000):
+        price = sim.step()["AAPL"]
+        moves.append(abs(price - prev))
+        prev = price
+    assert 0.03 < statistics.fmean(moves) < 0.5
 
 
 async def test_source_prices_tickers_immediately_on_start_and_add() -> None:
